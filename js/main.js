@@ -5,8 +5,9 @@
    ========================================================================== */
 'use strict';
 
-import { CFG, TEMPLE, World, G, resetRun, update, honk, clamp } from './sim.js';
+import { CFG, TEMPLE, World, G, resetRun, update, honk, setSeed } from './sim.js';
 import { initScene, buildWorld, renderFrame, resizeScene, R } from './scene.js';
+import { Net, connect, pushState, shoutDelivery } from './net.js';
 
 /* ------------------------------- audio --------------------------------- */
 
@@ -97,6 +98,10 @@ const el = {
   title: document.getElementById('title'),
   over: document.getElementById('over'),
   paused: document.getElementById('paused'),
+  board: document.getElementById('board'),
+  boardRows: document.getElementById('boardRows'),
+  netDot: document.getElementById('netDot'),
+  netLabel: document.getElementById('netLabel'),
 };
 
 const cv = document.getElementById('game');
@@ -188,6 +193,28 @@ function drawMinimap() {
   mmx.restore();
 }
 
+function paintBoard() {
+  const rows = [
+    { name: (G.me.name || 'You') + ' (you)', score: G.score, delivered: G.delivered, me: true },
+    ...[...G.peers.values()].map(p => ({ name: p.name, score: p.score, delivered: p.delivered, me: false })),
+  ].sort((a, b) => b.score - a.score).slice(0, 8);
+
+  el.boardRows.innerHTML = rows.map((r, i) =>
+    '<div class="brow' + (r.me ? ' me' : '') + '">' +
+      '<span class="bpos">' + (i + 1) + '</span>' +
+      '<span class="bname">' + r.name.replace(/[<>&]/g, '') + '</span>' +
+      '<span class="bdel">' + r.delivered + '</span>' +
+      '<span class="bscore">' + r.score + '</span>' +
+    '</div>').join('');
+
+  const online = Net.status === 'online';
+  el.netDot.className = 'dot ' + Net.status;
+  el.netLabel.textContent = online
+    ? Net.count + (Net.count === 1 ? ' rider' : ' riders')
+    : Net.status === 'connecting' ? 'connecting…' : 'solo';
+  el.board.classList.toggle('hidden', !online && G.peers.size === 0);
+}
+
 /* --------------------------- sim event drain ---------------------------- */
 
 function drainEvents() {
@@ -196,7 +223,10 @@ function drainEvents() {
       case 'toast': toast(e.msg, e.bad); break;
       case 'job':   paintMission(); break;
       case 'stars': paintStars(); break;
-      case 'sfx':   SFX[e.name]?.(); break;
+      case 'sfx':
+        SFX[e.name]?.();
+        if (e.name === 'deliver') shoutDelivery(G.job ? G.job.cargo : 'an order');
+        break;
       case 'over':  gameOver(); break;
     }
   }
@@ -263,19 +293,21 @@ document.getElementById('resumeBtn').addEventListener('click', togglePause);
 
 /* ------------------------------- main loop ----------------------------- */
 
-let last = 0;
+let last = 0, lastBoard = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000 || 0);
   last = now;
 
   update(dt, input);
   drainEvents();
-  renderFrame(dt);
+  renderFrame(dt, now);
+  pushState(now);
 
   if (G.mode === 'playing') {
     paintStats();
     drawMinimap();
   }
+  if (now - lastBoard > 400) { lastBoard = now; paintBoard(); }
   requestAnimationFrame(frame);
 }
 
@@ -284,7 +316,19 @@ function frame(now) {
 initScene(cv);
 resize();
 
-// an idle city behind the title card, so the menu isn't sitting on black
+/* The server owns the world seed so every rider gets the same Amritsar.
+   If it answers, rebuild on its seed; if it never does, we already have a
+   local city up and the game plays solo. */
+Net.onSeed = seed => {
+  if (seed === undefined || seed === null) return;
+  setSeed(seed);
+  resetRun();
+  G.mode = 'title';
+  buildWorld();
+};
+connect();
+
+setSeed((Math.random() * 0xffffffff) >>> 0);
 resetRun();
 G.mode = 'title';
 buildWorld();

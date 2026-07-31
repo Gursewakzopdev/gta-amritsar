@@ -6,10 +6,15 @@
    ========================================================================== */
 'use strict';
 
+import { makeRng } from './rng.js';
+import {
+  WORLD, TEMPLE as GEN_TEMPLE, generate, onRoad as genOnRoad,
+  roadWidth, laneIndex,
+} from './worldgen.js';
+
 export const CFG = {
-  world:      3200,
-  roadGap:    400,
-  roadW:      96,
+  world:      WORLD.size,
+  roadGap:    WORLD.gap,
   runTime:    120,
   jobTime:    46,
   jobBonus:   9,
@@ -27,7 +32,7 @@ export const CFG = {
   playerR:    15,
 };
 
-export const TEMPLE = { x: 1400, y: 1400, water: 132, calm: 250 };
+export const TEMPLE = GEN_TEMPLE;
 
 const SHOPS = [
   'Gian Di Lassi', 'Kesar Da Dhaba', 'Novelty Sweets', 'Kulcha Junction',
@@ -54,95 +59,54 @@ export const clamp  = (v, a, b) => v < a ? a : v > b ? b : v;
 export const dist2  = (ax, ay, bx, by) => { const dx = ax - bx, dy = ay - by; return dx * dx + dy * dy; };
 export const dist   = (ax, ay, bx, by) => Math.sqrt(dist2(ax, ay, bx, by));
 
-export const snapRoad = v => Math.round(v / CFG.roadGap) * CFG.roadGap;
+export const snapRoad = v => laneIndex(v) * CFG.roadGap;
+export const onRoad = genOnRoad;
 
-export function onRoad(x, y) {
-  const half = CFG.roadW / 2;
-  return Math.abs(x - snapRoad(x)) < half || Math.abs(y - snapRoad(y)) < half;
-}
+/* World generation is seeded, so every player in a room gets the same city.
+   Entity spawns draw from the same stream for the same reason. */
+export let SEED = 1;
+let srng = makeRng(SEED);
+export function setSeed(seed) { SEED = seed >>> 0; srng = makeRng(SEED); }
 
 /* ------------------------------- world --------------------------------- */
 
 export const World = {
   buildings: [],
+  solids: [],
   props: [],
+  ponds: [],
+  landmarks: [],
   lanes: 0,
 
+  /* Regenerate the whole city from the current seed. Deterministic: two
+     clients on the same seed produce identical geometry, which is what makes
+     multiplayer positions mean anything. */
   build() {
-    this.buildings = [];
-    this.props = [];
-    const g = CFG.roadGap, half = CFG.roadW / 2, pad = 16;
-    this.lanes = Math.floor(CFG.world / g);
-
-    const palette = [0xc9743f, 0xb7523f, 0x5d8a86, 0xc2953c, 0x9c5a72, 0x7a6a52, 0xa8623c, 0xd08a4a];
-
-    for (let bx = 0; bx < this.lanes; bx++) {
-      for (let by = 0; by < this.lanes; by++) {
-        const x0 = bx * g + half + pad, x1 = (bx + 1) * g - half - pad;
-        const y0 = by * g + half + pad, y1 = (by + 1) * g - half - pad;
-        const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2;
-
-        if (dist(cx, cy, TEMPLE.x, TEMPLE.y) < TEMPLE.calm) continue;
-
-        const cols = rndInt(1, 2), rows = rndInt(1, 2);
-        const cw = (x1 - x0) / cols, ch = (y1 - y0) / rows;
-
-        for (let i = 0; i < cols; i++) {
-          for (let j = 0; j < rows; j++) {
-            if (Math.random() < 0.16) continue;
-            const m = rnd(6, 14);
-            const b = {
-              x: x0 + i * cw + m,
-              y: y0 + j * ch + m,
-              w: cw - m * 2,
-              h: ch - m * 2,
-              // storeys give the skyline some variety in 3D
-              height: rndInt(1, 4) * 26 + rnd(-6, 10),
-              color: pick(palette),
-              seed: Math.random(),
-            };
-            if (b.w > 26 && b.h > 26) this.buildings.push(b);
-          }
-        }
-      }
-    }
-
-    for (let i = 0; i < CFG.props; i++) {
-      const along = rnd(0, CFG.world);
-      const line = snapRoad(rnd(0, CFG.world));
-      const side = (Math.random() < 0.5 ? -1 : 1) * rnd(half + 8, half + 22);
-      const horiz = Math.random() < 0.5;
-      const p = {
-        x: horiz ? along : line + side,
-        y: horiz ? line + side : along,
-        kind: Math.random() < 0.58 ? 'tree' : 'stall',
-        r: rnd(7, 12),
-        rot: rnd(0, Math.PI * 2),
-      };
-      // never bury a prop inside a building
-      if (!this.overlapsBuilding(p.x, p.y, p.r)) this.props.push(p);
-    }
+    const city = generate(SEED);
+    this.buildings = city.buildings;
+    this.solids = city.solids;
+    this.props = city.props;
+    this.ponds = city.ponds;
+    this.landmarks = city.landmarks;
+    this.lanes = city.lanes;
   },
 
-  overlapsBuilding(x, y, r) {
-    for (const b of this.buildings) {
-      if (x > b.x - r && x < b.x + b.w + r && y > b.y - r && y < b.y + b.h + r) return true;
-    }
-    return false;
-  },
-
-  /* Push a circle out of any building it overlaps. Returns true on contact. */
+  /* Push a circle out of anything solid. Returns true on contact. */
   resolve(p, r) {
     let hit = false;
-    for (const b of this.buildings) {
-      const nx = clamp(p.x, b.x, b.x + b.w);
-      const ny = clamp(p.y, b.y, b.y + b.h);
-      const dx = p.x - nx, dy = p.y - ny;
-      const d2 = dx * dx + dy * dy;
-      if (d2 < r * r) {
+
+    const boxes = [this.buildings, this.solids];
+    for (const list of boxes) {
+      for (const b of list) {
+        const nx = clamp(p.x, b.x, b.x + b.w);
+        const ny = clamp(p.y, b.y, b.y + b.h);
+        const dx = p.x - nx, dy = p.y - ny;
+        const d2 = dx * dx + dy * dy;
+        if (d2 >= r * r) continue;
         hit = true;
         const d = Math.sqrt(d2) || 0.001;
         if (d2 < 0.0001) {
+          // centre is inside the box: shove out along the shallowest axis
           const left = p.x - b.x, right = b.x + b.w - p.x;
           const top = p.y - b.y, bot = b.y + b.h - p.y;
           const m = Math.min(left, right, top, bot);
@@ -156,31 +120,45 @@ export const World = {
         }
       }
     }
-    const dT = dist(p.x, p.y, TEMPLE.x, TEMPLE.y);
-    if (dT < TEMPLE.water + r) {
-      hit = true;
-      const a = Math.atan2(p.y - TEMPLE.y, p.x - TEMPLE.x);
-      p.x = TEMPLE.x + Math.cos(a) * (TEMPLE.water + r);
-      p.y = TEMPLE.y + Math.sin(a) * (TEMPLE.water + r);
+
+    // the sarovar, and any park pond
+    const circles = [{ x: TEMPLE.x, y: TEMPLE.y, r: TEMPLE.water }, ...this.ponds];
+    for (const c of circles) {
+      const d = dist(p.x, p.y, c.x, c.y);
+      if (d < c.r + r) {
+        hit = true;
+        const a = Math.atan2(p.y - c.y, p.x - c.x);
+        p.x = c.x + Math.cos(a) * (c.r + r);
+        p.y = c.y + Math.sin(a) * (c.r + r);
+      }
     }
     return hit;
   },
 
+  /* A random point on tarmac. Uses the shared seeded stream. */
   roadPoint() {
-    const line = clamp(snapRoad(rnd(0, CFG.world)), CFG.roadGap, CFG.world - CFG.roadGap);
-    const along = rnd(CFG.roadGap * 0.5, CFG.world - CFG.roadGap * 0.5);
-    return Math.random() < 0.5 ? { x: along, y: line } : { x: line, y: along };
+    const line = clamp(Math.round(srng(0, this.lanes)), 1, this.lanes - 1);
+    const along = srng(CFG.roadGap * 0.5, CFG.world - CFG.roadGap * 0.5);
+    return srng.chance(0.5)
+      ? { x: along, y: line * CFG.roadGap }
+      : { x: line * CFG.roadGap, y: along };
   },
 
+  /* A delivery point: kerbside outside a building, reachable from the road. */
   doorPoint() {
-    for (let tries = 0; tries < 40; tries++) {
-      const b = pick(this.buildings);
+    for (let tries = 0; tries < 50; tries++) {
+      const b = srng.pick(this.buildings);
       if (!b) break;
       const cx = b.x + b.w / 2, cy = b.y + b.h / 2;
       if (dist(cx, cy, TEMPLE.x, TEMPLE.y) < TEMPLE.calm + 60) continue;
-      const tx = snapRoad(cx), ty = snapRoad(cy);
+
+      // step out to whichever bounding road is nearer
+      const i = laneIndex(cx), j = laneIndex(cy);
+      const tx = i * CFG.roadGap, ty = j * CFG.roadGap;
       const useX = Math.abs(cx - tx) < Math.abs(cy - ty);
-      const p = useX ? { x: tx, y: cy } : { x: cx, y: ty };
+      const p = useX
+        ? { x: tx + Math.sign(cx - tx || 1) * (roadWidth(i) / 2 + 14), y: cy }
+        : { x: cx, y: ty + Math.sign(cy - ty || 1) * (roadWidth(j) / 2 + 14) };
       World.resolve(p, 18);
       return p;
     }
@@ -192,28 +170,28 @@ export const World = {
 
 function makeCow() {
   const p = World.roadPoint();
-  return { x: p.x, y: p.y, a: rnd(0, Math.PI * 2), speed: rnd(6, 20), r: 17,
-           turn: rnd(-0.4, 0.4), chew: Math.random() * 6, startled: 0 };
+  return { x: p.x, y: p.y, a: srng(0, Math.PI * 2), speed: srng(6, 20), r: 17,
+           turn: srng(-0.4, 0.4), chew: srng(0, 6), startled: 0 };
 }
 
 function makeAuto() {
-  const horiz = Math.random() < 0.5;
-  const line = clamp(snapRoad(rnd(0, CFG.world)), CFG.roadGap, CFG.world - CFG.roadGap);
-  const dir = Math.random() < 0.5 ? 1 : -1;
-  const lane = dir * 22;
+  const horiz = srng.chance(0.5);
+  const line = clamp(Math.round(srng(1, World.lanes - 1)), 1, World.lanes - 1) * CFG.roadGap;
+  const dir = srng.chance(0.5) ? 1 : -1;
+  const lane = dir * 24;
   return {
-    x: horiz ? rnd(0, CFG.world) : line + lane,
-    y: horiz ? line + lane : rnd(0, CFG.world),
-    horiz, dir, speed: rnd(70, 150), r: 16,
-    color: pick([0xf4d03f, 0x4aa3a3, 0xe07a5f, 0xdfe0d8, 0x8e7cc3]),
+    x: horiz ? srng(0, CFG.world) : line + lane,
+    y: horiz ? line + lane : srng(0, CFG.world),
+    horiz, dir, speed: srng(70, 150), r: 16,
+    color: srng.pick([0xf4d03f, 0x4aa3a3, 0xe07a5f, 0xdfe0d8, 0x8e7cc3]),
   };
 }
 
 function makeAunty() {
   const p = World.doorPoint();
-  return { x: p.x, y: p.y, homeX: p.x, homeY: p.y, a: rnd(0, Math.PI * 2),
-           r: 14, speed: 0, anger: 0, bob: Math.random() * 6,
-           saree: pick([0xe3557f, 0x7a5fb0, 0x2f9e6e, 0xd1622f, 0x3b7bbf]) };
+  return { x: p.x, y: p.y, homeX: p.x, homeY: p.y, a: srng(0, Math.PI * 2),
+           r: 14, speed: 0, anger: 0, bob: srng(0, 6),
+           saree: srng.pick([0xe3557f, 0x7a5fb0, 0x2f9e6e, 0xd1622f, 0x3b7bbf]) };
 }
 
 /* ------------------------------- state --------------------------------- */
@@ -232,6 +210,11 @@ export const G = {
   player: null,
   cows: [], autos: [], aunties: [], dust: [],
   job: null,
+  /* Other players, keyed by id. Populated by net.js; purely visual — remote
+     riders do not collide, because a laggy ghost shoving you into a wall is
+     worse than riding through one. */
+  peers: new Map(),
+  me: { id: null, name: '', colour: 0xe6702f },
   /* Drained by the presentation layer each frame — keeps the sim DOM-free. */
   events: [],
 };
@@ -239,6 +222,7 @@ export const G = {
 const emit = (type, payload) => G.events.push({ type, ...payload });
 
 export function resetRun() {
+  srng = makeRng(SEED);
   World.build();
   const start = World.roadPoint();
   G.player = { x: start.x, y: start.y, a: 0, speed: 0, r: CFG.playerR,

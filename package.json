@@ -1,0 +1,10 @@
+{
+  "name": "gta-amritsar",
+  "version": "2.0.0",
+  "private": true,
+  "description": "A very silly 3D multiplayer jalebi-delivery game set in Amritsar.",
+  "main": "server.js",
+  "scripts": { "start": "node server.js" },
+  "engines": { "node": ">=18" },
+  "dependencies": { "ws": "^8.18.0" }
+}

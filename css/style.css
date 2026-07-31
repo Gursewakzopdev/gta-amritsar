@@ -254,3 +254,37 @@ kbd{
   #minimap{width:96px;height:96px;}
   .stat-val{font-size:16px;}
 }
+
+/* ---------- multiplayer scoreboard ---------- */
+.board{
+  position:absolute;right:12px;top:70px;
+  width:186px;
+  display:flex;flex-direction:column;gap:5px;
+  font-size:11.5px;
+}
+.board-head{
+  display:flex;align-items:center;gap:6px;
+  font-size:9px;letter-spacing:.14em;text-transform:uppercase;
+  color:rgba(253,243,221,.55);
+  padding-bottom:4px;
+  border-bottom:1px solid var(--stroke);
+}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--terracotta);flex:none;}
+.dot.online{background:#4ad4a0;box-shadow:0 0 7px #4ad4a0;}
+.dot.connecting{background:var(--mustard);}
+.dot.offline{background:rgba(253,243,221,.3);}
+
+.brow{
+  display:grid;
+  grid-template-columns:14px 1fr 22px 42px;
+  align-items:center;gap:5px;
+  padding:3px 2px;border-radius:5px;
+  color:rgba(253,243,221,.8);
+}
+.brow.me{background:rgba(244,185,60,.14);color:var(--cream);}
+.bpos{color:rgba(253,243,221,.4);font-size:10px;}
+.bname{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.bdel{text-align:right;color:rgba(253,243,221,.5);}
+.bscore{text-align:right;font-weight:bold;color:var(--mustard);}
+
+@media (max-width:520px){ .board{width:150px;top:64px;} }

@@ -26,6 +26,14 @@
     </div>
   </div>
 
+  <div id="board" class="panel board hidden">
+    <div class="board-head">
+      <span class="dot offline" id="netDot"></span>
+      <span id="netLabel">solo</span>
+    </div>
+    <div id="boardRows"></div>
+  </div>
+
   <canvas id="minimap"></canvas>
 
   <div id="mission" class="panel mission"></div>
@@ -49,7 +57,7 @@
 <!-- ==================== TITLE SCREEN ==================== -->
 <div id="title" class="overlay">
   <div class="card">
-    <p class="kicker">Grand Theft Auto? Nahi ji. · now in 3D</p>
+    <p class="kicker">Grand Theft Auto? Nahi ji. · 3D · multiplayer</p>
     <h1>GRAND <em>TRACTOR</em><br>AMRITSAR</h1>
     <p class="tag">You are <strong>Bunty</strong>, the fastest jalebi delivery boy in Punjab.
        Your scooter has one working brake and a lifetime supply of confidence.</p>
@@ -59,6 +67,7 @@
       <li><b>Do not</b> hit the cows. Gau mata is chilling. 🐄</li>
       <li><b>Definitely</b> do not annoy the aunties. They have brooms. 🧹</li>
       <li>Park at <b>Harmandir Sahib</b> to cool off and reset your Aunty Level. 🙏</li>
+      <li>Other riders share your city — race them up the board. 🏍️</li>
     </ul>
 
     <div class="keys">
