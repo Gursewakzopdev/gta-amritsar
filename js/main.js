@@ -58,6 +58,7 @@ const input = k => keys[k] || held[k];
 addEventListener('keydown', e => {
   const k = KEYMAP[e.code];
   if (k) { keys[k] = 1; e.preventDefault(); }
+  if (e.repeat) return;                  // these are one-shot, not held
   if (e.code === 'Space' && G.mode === 'playing') honk();
   if (e.code === 'KeyP') togglePause();
   if (e.code === 'KeyM') SFX.on = !SFX.on;
@@ -66,7 +67,10 @@ addEventListener('keyup', e => {
   const k = KEYMAP[e.code];
   if (k) { keys[k] = 0; e.preventDefault(); }
 });
-addEventListener('blur', () => { for (const k in keys) keys[k] = 0; });
+addEventListener('blur', () => {
+  for (const k in keys) keys[k] = 0;
+  for (const k in held) held[k] = 0;
+});
 
 document.querySelectorAll('.tbtn').forEach(btn => {
   const k = btn.dataset.key;
@@ -235,9 +239,14 @@ function drainEvents() {
 
 /* ------------------------------ game flow ------------------------------ */
 
+/* A world seed that landed mid-run, waiting for the next one to start. */
+let pendingSeed = null;
+
 function startGame() {
   SFX.init();
   if (SFX.ctx && SFX.ctx.state === 'suspended') SFX.ctx.resume();
+  // adopt a seed that arrived while the last run was in progress
+  if (pendingSeed !== null) { setSeed(pendingSeed); pendingSeed = null; }
   resetRun();
   buildWorld();
   G.mode = 'playing';
@@ -318,9 +327,16 @@ resize();
 
 /* The server owns the world seed so every rider gets the same Amritsar.
    If it answers, rebuild on its seed; if it never does, we already have a
-   local city up and the game plays solo. */
+   local city up and the game plays solo.
+
+   It must NOT rebuild mid-run. The welcome packet can land after the player
+   has already pressed start (slow link, slow first load of three.js, or a
+   reconnect), and regenerating there dropped the mode back to 'title' while
+   the title overlay stayed hidden — the HUD looked live but the controls were
+   dead. Hold the seed and apply it when the next run begins. */
 Net.onSeed = seed => {
   if (seed === undefined || seed === null) return;
+  if (G.mode === 'playing' || G.mode === 'paused') { pendingSeed = seed; return; }
   setSeed(seed);
   resetRun();
   G.mode = 'title';
@@ -336,8 +352,11 @@ buildWorld();
 document.getElementById('titleBest').textContent = G.best;
 requestAnimationFrame(frame);
 
-// expose for the smoke tests
+/* Test hooks. The smoke tests drive the sim at a fixed dt through __sim.update
+   so measurements do not depend on frame rate. */
 window.G = G;
 window.World = World;
 window.TEMPLE = TEMPLE;
 window.__scene = { R };
+window.__net = { Net };
+window.__sim = { update };
