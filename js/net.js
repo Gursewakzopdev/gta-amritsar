@@ -18,10 +18,19 @@ export const Net = {
   count: 1,
   status: 'offline',        // offline | connecting | online
   onSeed: null,             // (seed) => void, fired once before the world builds
+  seed: null,               // remembered, so a reconnect does not re-seed the city
   _sendTimer: 0,
+  _retry: 0,
+  _keepalive: 0,
+  _closed: false,           // set when we deliberately stop retrying
 };
 
 const SEND_MS = 80;
+/* The server drops sockets that go quiet for 15s. rAF is suspended in hidden
+   tabs, so a backgrounded player would stop reporting and be dropped with no
+   way back. A timer keeps the socket alive independently of the frame loop —
+   background timers are throttled to ~1Hz, still far inside the window. */
+const KEEPALIVE_MS = 3000;
 
 export function connect() {
   // No WebSocket endpoint when opened straight off the filesystem.
@@ -42,6 +51,11 @@ export function connect() {
   ws.addEventListener('open', () => {
     Net.online = true;
     Net.status = 'online';
+    Net._retry = 0;
+    clearInterval(Net._keepalive);
+    Net._keepalive = setInterval(() => {
+      if (Net.online) sendState();
+    }, KEEPALIVE_MS);
   });
 
   ws.addEventListener('message', ev => {
@@ -54,8 +68,13 @@ export function connect() {
         G.me.name = m.name;
         G.me.colour = m.colour;
         Net.count = m.count || 1;
-        // The server owns the seed; the world cannot be built until it lands.
-        Net.onSeed?.(m.seed >>> 0);
+        // The server owns the seed. On a RECONNECT the seed is unchanged, and
+        // re-announcing it would pointlessly rebuild the city mid-session.
+        const seed = m.seed >>> 0;
+        if (Net.seed !== seed) {
+          Net.seed = seed;
+          Net.onSeed?.(seed);
+        }
         break;
       }
       case 'peers': {
@@ -100,12 +119,37 @@ export function connect() {
   });
 
   const down = () => {
+    if (!Net.online && Net.status === 'offline') return;   // only react once
     Net.online = false;
     Net.status = 'offline';
+    clearInterval(Net._keepalive);
     G.peers.clear();
+    if (Net._closed) return;
+    // reconnect with backoff, capped — a dropped rider should rejoin the room
+    const wait = Math.min(15000, 1000 * Math.pow(2, Net._retry++));
+    setTimeout(connect, wait);
   };
   ws.addEventListener('close', down);
   ws.addEventListener('error', down);
+}
+
+/* Serialise and send our pose. Shared by the frame loop and the keepalive. */
+function sendState() {
+  if (!Net.online || !G.player) return;
+  const p = G.player;
+  try {
+    Net.ws.send(JSON.stringify({
+      t: 'state',
+      x: Math.round(p.x * 10) / 10,
+      y: Math.round(p.y * 10) / 10,
+      a: Math.round(p.a * 1000) / 1000,
+      speed: Math.round(p.speed),
+      carrying: p.carrying,
+      score: G.score,
+      delivered: G.delivered,
+      alive: G.mode === 'playing',
+    }));
+  } catch { /* socket closing; the close handler will pick it up */ }
 }
 
 /* Push our own pose. Called every frame; throttled to SEND_MS internally. */
@@ -113,23 +157,12 @@ export function pushState(now) {
   if (!Net.online || !G.player) return;
   if (now - Net._sendTimer < SEND_MS) return;
   Net._sendTimer = now;
-  const p = G.player;
-  Net.ws.send(JSON.stringify({
-    t: 'state',
-    x: Math.round(p.x * 10) / 10,
-    y: Math.round(p.y * 10) / 10,
-    a: Math.round(p.a * 1000) / 1000,
-    speed: Math.round(p.speed),
-    carrying: p.carrying,
-    score: G.score,
-    delivered: G.delivered,
-    alive: G.mode === 'playing',
-  }));
+  sendState();
 }
 
 export function shoutDelivery(cargo) {
   if (!Net.online) return;
-  Net.ws.send(JSON.stringify({ t: 'delivered', cargo }));
+  try { Net.ws.send(JSON.stringify({ t: 'delivered', cargo })); } catch { /* closing */ }
 }
 
 /* Interpolated pose for rendering. Extrapolates a little past the target so a
