@@ -1,0 +1,100 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>GTA: Grand Tractor Amritsar</title>
+<meta name="description" content="A very silly top-down jalebi-delivery game set in Amritsar. Dodge cows, respect aunties, never spill the lassi.">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><text y='26' font-size='26'>&#127837;</text></svg>">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+
+<canvas id="game"></canvas>
+
+<!-- ==================== HUD ==================== -->
+<div id="hud" class="hidden">
+  <div class="hud-row hud-top">
+    <div class="panel stats">
+      <div class="stat"><span class="stat-label">Score</span><span class="stat-val" id="score">0</span></div>
+      <div class="stat"><span class="stat-label">Delivered</span><span class="stat-val" id="delivered">0</span></div>
+      <div class="stat"><span class="stat-label">Time</span><span class="stat-val" id="clock">--</span></div>
+    </div>
+    <div class="panel aunty">
+      <span class="stat-label">Aunty Level</span>
+      <div id="auntyStars" class="stars"></div>
+    </div>
+  </div>
+
+  <canvas id="minimap"></canvas>
+
+  <div id="mission" class="panel mission"></div>
+  <div id="toast" class="toast"></div>
+  <div id="speedo" class="speedo"><span id="kmph">0</span><small>km/h</small></div>
+</div>
+
+<!-- ==================== TOUCH CONTROLS ==================== -->
+<div id="touch" class="hidden">
+  <div class="dpad">
+    <button class="tbtn" data-key="up">▲</button>
+    <div class="dpad-mid">
+      <button class="tbtn" data-key="left">◀</button>
+      <button class="tbtn" data-key="right">▶</button>
+    </div>
+    <button class="tbtn" data-key="down">▼</button>
+  </div>
+  <button class="tbtn horn" data-key="horn">PEE<br>PEE</button>
+</div>
+
+<!-- ==================== TITLE SCREEN ==================== -->
+<div id="title" class="overlay">
+  <div class="card">
+    <p class="kicker">Grand Theft Auto? Nahi ji.</p>
+    <h1>GRAND <em>TRACTOR</em><br>AMRITSAR</h1>
+    <p class="tag">You are <strong>Bunty</strong>, the fastest jalebi delivery boy in Punjab.
+       Your scooter has one working brake and a lifetime supply of confidence.</p>
+
+    <ul class="rules">
+      <li><b>Deliver</b> sweets before the timer runs out. Mitha mitha. 🍬</li>
+      <li><b>Do not</b> hit the cows. Gau mata is chilling. 🐄</li>
+      <li><b>Definitely</b> do not annoy the aunties. They have brooms. 🧹</li>
+      <li>Park at <b>Harmandir Sahib</b> to cool off and reset your Aunty Level. 🙏</li>
+    </ul>
+
+    <div class="keys">
+      <span><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> / <kbd>↑</kbd><kbd>←</kbd><kbd>↓</kbd><kbd>→</kbd> drive</span>
+      <span><kbd>Space</kbd> horn (pee-pee)</span>
+      <span><kbd>P</kbd> pause</span>
+    </div>
+
+    <button id="startBtn" class="big-btn">CHAK DE PHATTE →</button>
+    <p class="hiscore">Best run: <b id="titleBest">0</b></p>
+  </div>
+</div>
+
+<!-- ==================== GAME OVER ==================== -->
+<div id="over" class="overlay hidden">
+  <div class="card">
+    <h2 id="overTitle">TIME UP, PUTTAR</h2>
+    <p id="overLine" class="tag"></p>
+    <div class="final">
+      <div><span class="stat-label">Score</span><b id="finalScore">0</b></div>
+      <div><span class="stat-label">Delivered</span><b id="finalDeliv">0</b></div>
+      <div><span class="stat-label">Best</span><b id="finalBest">0</b></div>
+    </div>
+    <button id="againBtn" class="big-btn">EK VAAR HOR (again) →</button>
+  </div>
+</div>
+
+<!-- ==================== PAUSE ==================== -->
+<div id="paused" class="overlay hidden">
+  <div class="card">
+    <h2>CHAH BREAK ☕</h2>
+    <p class="tag">Game paused. The jalebis are getting cold.</p>
+    <button id="resumeBtn" class="big-btn">RESUME →</button>
+  </div>
+</div>
+
+<script src="js/game.js"></script>
+</body>
+</html>
