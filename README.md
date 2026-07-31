@@ -1,8 +1,8 @@
-# GTA: Grand Tractor Amritsar 🛵🐄
+# GTA: Grand Tractor Amritsar 🏍️🐄
 
-A very silly top-down jalebi-delivery game set in Amritsar. You are **Bunty**, the
-fastest sweet-delivery boy in Punjab. Your scooter has one working brake and a
-lifetime supply of confidence.
+A very silly **3D** jalebi-delivery game set in Amritsar. You are **Bunty**, the
+fastest sweet-delivery boy in Punjab, on a Royal Enfield Bullet with one working
+brake and a lifetime supply of confidence.
 
 No crime, no violence — just cows, brooms, and cold jalebis.
 
@@ -33,9 +33,9 @@ python3 -m http.server 8931
 # then open http://localhost:8931
 ```
 
-It is plain HTML, CSS and one JavaScript file. No build step, no dependencies,
-no network calls — all art is drawn on a `<canvas>` at runtime and the only
-audio is a tiny WebAudio blip synth.
+No build step and no network calls. Three.js is vendored into `js/vendor/`, every
+model is assembled from primitives at runtime, and the only audio is a tiny
+WebAudio blip synth. Needs a browser with WebGL.
 
 ## Run the container
 
@@ -51,9 +51,17 @@ for liveness probes.
 ## Layout
 
 ```
-index.html      markup, HUD, overlays
-css/style.css   all styling
-js/game.js      world gen, physics, entities, missions, rendering
-Dockerfile      nginx:alpine, non-root, port 8080
-nginx.conf      static serving + /health
+index.html        markup, HUD, overlays
+css/style.css     all styling
+js/sim.js         world gen, physics, entities, missions  (no DOM, no rendering)
+js/scene.js       Three.js renderer: city, Bullet, chase camera, shadows
+js/main.js        input, audio, HUD, minimap, game loop
+js/vendor/        three.module.js (MIT, vendored so the container is offline-safe)
+Dockerfile        nginx:alpine, non-root, port 8080
+nginx.conf        static serving + /health
 ```
+
+The sim is planar `(x, y)` and DOM-free; the renderer maps it to `(x, z)` with
+`y` as height and drains a small event queue for toasts, audio and HUD updates.
+Swapping the renderer does not touch gameplay — which is how the 2D version
+became this one.
