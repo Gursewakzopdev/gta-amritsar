@@ -9,9 +9,12 @@ COPY index.html /usr/share/nginx/html/
 COPY css/ /usr/share/nginx/html/css/
 COPY js/  /usr/share/nginx/html/js/
 
-RUN sed -i 's|pid /var/run/nginx.pid;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
+# The pid file and cache dirs default to root-owned paths, so point them
+# somewhere the nginx user can actually write before dropping privileges.
+RUN sed -i -E 's|^pid\s+.*;|pid /tmp/nginx.pid;|' /etc/nginx/nginx.conf \
  && chown -R nginx:nginx /usr/share/nginx/html /var/cache/nginx \
- && chmod -R a+rX /usr/share/nginx/html
+ && chmod -R a+rX /usr/share/nginx/html \
+ && grep -q 'pid /tmp/nginx.pid;' /etc/nginx/nginx.conf
 
 USER nginx
 EXPOSE 8080

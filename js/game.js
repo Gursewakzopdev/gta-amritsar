@@ -300,6 +300,7 @@ function resetRun() {
     r: CFG.playerR,
     carrying: false,
     wobble: 0,
+    revHold: 0,
   };
 
   G.cows    = Array.from({ length: CFG.cows },    makeCow);
@@ -420,18 +421,36 @@ function updatePlayer(dt) {
   const road = onRoad(p.x, p.y);
   const cap = CFG.maxSpeed * (road ? 1 : CFG.offRoadMul);
 
-  if (input('up'))        p.speed += CFG.accel * dt;
-  else if (input('down')) p.speed -= CFG.brake * dt;
-  else                    p.speed *= Math.pow(CFG.friction, dt * 60 / 10);
+  if (input('up')) {
+    p.speed += CFG.accel * dt;
+    p.revHold = 0;
+  } else if (input('down')) {
+    if (p.speed > 5) {
+      // still rolling forward, so this is the brake — and it stops AT zero
+      // instead of sailing through into reverse
+      p.speed = Math.max(0, p.speed - CFG.brake * dt);
+      p.revHold = 0;
+    } else {
+      // stopped: hold the key a beat before reverse engages, so a quick
+      // brake tap mid-corner never flips you backwards
+      p.revHold += dt;
+      if (p.revHold > 0.25) p.speed -= CFG.accel * 0.6 * dt;
+    }
+  } else {
+    p.speed *= Math.pow(CFG.friction, dt * 6);
+    p.revHold = 0;
+  }
 
   p.speed = clamp(p.speed, -CFG.reverse, cap);
-  if (Math.abs(p.speed) < 3) p.speed = 0;
+  if (Math.abs(p.speed) < 3 && !input('down')) p.speed = 0;
 
-  // ---- steering (scales with speed, so you can't spin on the spot) ----
+  // ---- steering ----
+  // Scales with speed so you cannot pirouette on the spot. Left is ALWAYS
+  // screen-left, including in reverse: true reverse steering is realistic
+  // but just reads as "the controls are inverted".
   const grip = clamp(Math.abs(p.speed) / (CFG.maxSpeed * 0.55), 0, 1);
-  const dir = p.speed < 0 ? -1 : 1;
-  if (input('left'))  p.a -= CFG.steer * grip * dir * dt;
-  if (input('right')) p.a += CFG.steer * grip * dir * dt;
+  if (input('left'))  p.a -= CFG.steer * grip * dt;
+  if (input('right')) p.a += CFG.steer * grip * dt;
 
   // ---- move ----
   p.x += Math.cos(p.a) * p.speed * dt;
@@ -1298,6 +1317,6 @@ function frame(now) {
 /* boot */
 resize();
 World.build();
-G.player = { x: CFG.roadGap, y: CFG.roadGap, a: 0.6, speed: 0, r: CFG.playerR, carrying: false, wobble: 0 };
+G.player = { x: CFG.roadGap, y: CFG.roadGap, a: 0.6, speed: 0, r: CFG.playerR, carrying: false, wobble: 0, revHold: 0 };
 document.getElementById('titleBest').textContent = G.best;
 requestAnimationFrame(frame);
